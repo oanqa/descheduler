@@ -1167,6 +1167,30 @@ func TestNodeFit(t *testing.T) {
 			err: errors.New("insufficient cpu"),
 		},
 		{
+			description: "Insufficient cpu because existing pod status requests are higher than its spec (in-place scale down pending)",
+			pod:         test.BuildTestPod("p1", 10000, 2*1000*1000*1000, "", nil),
+			node:        node,
+			podsOnNode: []*v1.Pod{
+				test.BuildTestPod("p2", 1000, 60*1000*1000*1000, "node", func(pod *v1.Pod) {
+					pod.Spec.Containers[0].Name = "c"
+					pod.Status.ContainerStatuses = []v1.ContainerStatus{{
+						Name: "c",
+						Resources: &v1.ResourceRequirements{
+							Requests: v1.ResourceList{
+								v1.ResourceCPU:    resource.MustParse("1000m"),
+								v1.ResourceMemory: resource.MustParse("60Gi"),
+							},
+						},
+						AllocatedResources: v1.ResourceList{
+							v1.ResourceCPU:    resource.MustParse("60000m"),
+							v1.ResourceMemory: resource.MustParse("60Gi"),
+						},
+					}}
+				}),
+			},
+			err: errors.New("insufficient cpu"),
+		},
+		{
 			description: "Insufficient pod num",
 			pod:         test.BuildTestPod("p1", 1000, 2*1000*1000*1000, "", nil),
 			node:        node,

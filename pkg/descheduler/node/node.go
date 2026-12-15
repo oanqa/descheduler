@@ -349,18 +349,35 @@ func fitsRequestWithPods(nodeIndexer podutil.GetPodsAssignedToNodeFunc, pod *v1.
 	}
 
 	for _, resource := range resourceNames {
-		podResourceRequest := podRequests[resource]
+		if resource == v1.ResourcePods {
+			continue
+		}
+		podResourceRequest, requested := podRequests[resource]
+		if !requested || podResourceRequest.IsZero() {
+			// The scheduler ignores resources that are not requested by the pod.
+			continue
+		}
 		availableResource, ok := availableResources[resource]
-		if !ok || podResourceRequest.MilliValue() > availableResource.MilliValue() {
+		if !ok || resourceRequestExceedsAvailable(resource, podResourceRequest, *availableResource) {
 			return false, fmt.Errorf("insufficient %v", resource)
 		}
 	}
 	// check pod num, at least one pod number is available
-	if quantity, ok := availableResources[v1.ResourcePods]; ok && quantity.MilliValue() <= 0 {
+	if quantity, ok := availableResources[v1.ResourcePods]; ok && quantity.Value() <= 0 {
 		return false, fmt.Errorf("insufficient %v", v1.ResourcePods)
 	}
 
 	return true, nil
+}
+
+// resourceRequestExceedsAvailable compares a pod's resource request against the available
+// amount on a node the same way the kube-scheduler does: CPU is tracked in milli-units,
+// while all other resources are tracked in whole units.
+func resourceRequestExceedsAvailable(resource v1.ResourceName, requested, available resource.Quantity) bool {
+	if resource == v1.ResourceCPU {
+		return requested.MilliValue() > available.MilliValue()
+	}
+	return requested.Value() > available.Value()
 }
 
 // nodeAvailableResources returns resources mapped to the quanitity available on the node.

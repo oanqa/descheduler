@@ -16,6 +16,22 @@ import (
 	"k8s.io/klog/v2"
 )
 
+// podResourcesOptions mirrors the options the kube-scheduler uses when calculating
+// pod resource requests. Keeping these in sync ensures the descheduler does not
+// consider a node to have more free capacity than the scheduler does.
+// All of these features are enabled by default in the Kubernetes version this
+// descheduler targets (InPlacePodVerticalScaling and PodLevelResources are GA/beta
+// with default=true, InPlacePodLevelResourcesVerticalScaling is beta with default=true).
+// The DRA option only has an effect when pods carry node allocatable resource claim
+// status, i.e. when the corresponding (alpha) feature is enabled on the cluster.
+func podResourcesOptions() resourcehelper.PodResourcesOptions {
+	return resourcehelper.PodResourcesOptions{
+		UseStatusResources: true,
+		InPlacePodLevelResourcesVerticalScalingEnabled: true,
+		UseDRANodeAllocatableResourceClaimStatus:       true,
+	}
+}
+
 // GetResourceRequestQuantity finds and returns the request quantity for a specific resource.
 func GetResourceRequestQuantity(pod *v1.Pod, resourceName v1.ResourceName) resource.Quantity {
 	requestQuantity := resource.Quantity{}
@@ -29,7 +45,7 @@ func GetResourceRequestQuantity(pod *v1.Pod, resourceName v1.ResourceName) resou
 		requestQuantity = resource.Quantity{Format: resource.DecimalSI}
 	}
 
-	if rQuantity, ok := resourcehelper.PodRequests(pod, resourcehelper.PodResourcesOptions{})[resourceName]; ok {
+	if rQuantity, ok := resourcehelper.PodRequests(pod, podResourcesOptions())[resourceName]; ok {
 		requestQuantity.Add(rQuantity)
 	}
 
@@ -139,9 +155,10 @@ func GetPodSource(pod *v1.Pod) (string, error) {
 // PodRequestsAndLimits returns a dictionary of all defined resources summed up for all
 // containers of the pod. If PodOverhead feature is enabled, pod overhead is added to the
 // total container resource requests and to the total container limits which have a
-// non-zero quantity.
+// non-zero quantity. Effective requests reported in the pod status (for in-place
+// vertical scaling) are taken into account to match the kube-scheduler calculation.
 func PodRequestsAndLimits(pod *v1.Pod) (v1.ResourceList, v1.ResourceList) {
-	opts := resourcehelper.PodResourcesOptions{}
+	opts := podResourcesOptions()
 	return resourcehelper.PodRequests(pod, opts), resourcehelper.PodLimits(pod, opts)
 }
 
